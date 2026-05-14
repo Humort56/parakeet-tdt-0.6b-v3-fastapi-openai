@@ -22,6 +22,7 @@ import datetime
 import psutil
 from typing import List, Tuple, Optional
 from werkzeug.utils import secure_filename
+import nemo.collections.asr as nemo_asr
 
 import flask
 from flask import Flask, request, jsonify, render_template, Response
@@ -38,8 +39,8 @@ if sys.platform == "win32":
 
 # Model configurations for different precision variants
 MODEL_CONFIGS = {
-    "parakeet-tdt-0.6b-v3": {
-        "hf_id": "nemo-parakeet-tdt-0.6b-v3",
+    "nvidia/parakeet-tdt-0.6b-v3": {
+        "hf_id": "nvidia/parakeet-tdt-0.6b-v3",
         "quantization": "int8",
         "description": "INT8 (fastest)"
     },
@@ -60,43 +61,14 @@ model_cache = {}
 
 try:
     print("\nInitializing ONNX Runtime...")
-    import onnx_asr
-    import onnxruntime as ort
-    
-    # Detect available providers
-    available_providers = ort.get_available_providers()
-    print(f"Available providers: {available_providers}")
-    
-    # Priority: Tensorrt, CUDA, CPU
-    providers_to_try = []
-    if "TensorrtExecutionProvider" in available_providers:
-        providers_to_try.append("TensorrtExecutionProvider")
-    if "CUDAExecutionProvider" in available_providers:
-        providers_to_try.append("CUDAExecutionProvider")
-    providers_to_try.append("CPUExecutionProvider")
-    
-    print(f"Using providers: {providers_to_try}")
 
     # Load default INT8 model at startup
     print("\nLoading default Parakeet TDT 0.6B V3 ONNX model with INT8 quantization...")
-    
-    # Configure session options for optimal CPU performance
-    sess_options = ort.SessionOptions()
-    sess_options.intra_op_num_threads = 4  # Match Waitress threads
-    sess_options.inter_op_num_threads = 1
-    sess_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-    sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
-    default_config = MODEL_CONFIGS["parakeet-tdt-0.6b-v3"]
-    asr_model = onnx_asr.load_model(
-        default_config["hf_id"],
-        quantization=default_config["quantization"],
-        providers=providers_to_try,
-        sess_options=sess_options,
-    ).with_timestamps()
+    asr_model = nemo_asr.models.ASRModel.from_pretrained("nvidia/parakeet-tdt-0.6b-v3")
     
     # Cache the default model
-    model_cache["parakeet-tdt-0.6b-v3"] = asr_model
+    model_cache["nvidia/parakeet-tdt-0.6b-v3"] = asr_model
     
     print("Default model loaded successfully with CPU optimization!")
 except Exception as e:
@@ -121,7 +93,7 @@ def get_model(model_name):
     # Default to INT8 if model not found
     if model_name not in MODEL_CONFIGS:
         print(f"⚠️ Unknown model '{model_name}', falling back to default INT8 model")
-        model_name = "parakeet-tdt-0.6b-v3"
+        model_name = "nvidia/parakeet-tdt-0.6b-v3"
     
     # Return cached model if available
     if model_name in model_cache:
@@ -133,31 +105,8 @@ def get_model(model_name):
     config = MODEL_CONFIGS[model_name]
     
     try:
-        import onnxruntime as ort
-        
-        # Reuse providers from startup
-        available_providers = ort.get_available_providers()
-        providers_to_try = []
-        if "TensorrtExecutionProvider" in available_providers:
-            providers_to_try.append("TensorrtExecutionProvider")
-        if "CUDAExecutionProvider" in available_providers:
-            providers_to_try.append("CUDAExecutionProvider")
-        providers_to_try.append("CPUExecutionProvider")
-        
-        # Configure session options
-        sess_options = ort.SessionOptions()
-        sess_options.intra_op_num_threads = 4
-        sess_options.inter_op_num_threads = 1
-        sess_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        
-        model = onnx_asr.load_model(
-            config["hf_id"],
-            quantization=config["quantization"],
-            providers=providers_to_try,
-            sess_options=sess_options,
-        ).with_timestamps()
-        
+        model = nemo_asr.models.ASRModel.from_pretrained(config["hf_id"])
+
         # Cache the loaded model
         model_cache[model_name] = model
         print(f"Model {model_name} loaded successfully")
@@ -168,9 +117,9 @@ def get_model(model_name):
         import traceback
         traceback.print_exc()
         # Try to return the default cached model if available
-        if "parakeet-tdt-0.6b-v3" in model_cache:
+        if "nvidia/parakeet-tdt-0.6b-v3" in model_cache:
             print(f"⚠️ Falling back to cached default model")
-            return model_cache["parakeet-tdt-0.6b-v3"]
+            return model_cache["nvidia/parakeet-tdt-0.6b-v3"]
         else:
             # If we can't even get the default, we have a serious problem
             raise RuntimeError(f"Failed to load model {model_name} and no fallback available")
@@ -440,9 +389,9 @@ def openapi_spec():
                                         },
                                         "model": {
                                             "type": "string",
-                                            "default": "parakeet-tdt-0.6b-v3",
-                                            "enum": ["parakeet-tdt-0.6b-v3", "istupakov/parakeet-tdt-0.6b-v3-onnx", "grikdotnet/parakeet-tdt-0.6b-fp16"],
-                                            "description": "Model variant to use: parakeet-tdt-0.6b-v3 (INT8, fastest), istupakov/parakeet-tdt-0.6b-v3-onnx (FP32), or grikdotnet/parakeet-tdt-0.6b-fp16 (FP16)"
+                                            "default": "nvidia/parakeet-tdt-0.6b-v3",
+                                            "enum": ["nvidia/parakeet-tdt-0.6b-v3", "istupakov/parakeet-tdt-0.6b-v3-onnx", "grikdotnet/parakeet-tdt-0.6b-fp16"],
+                                            "description": "Model variant to use: nvidia/parakeet-tdt-0.6b-v3 (INT8, fastest), istupakov/parakeet-tdt-0.6b-v3-onnx (FP32), or grikdotnet/parakeet-tdt-0.6b-fp16 (FP16)"
                                         },
                                         "response_format": {
                                             "type": "string",
@@ -519,7 +468,7 @@ def transcribe_audio():
         return jsonify({"error": "No file selected"}), 400
 
     # OpenAI compatible parameters
-    model_name = request.form.get("model", "parakeet-tdt-0.6b-v3").lower()
+    model_name = request.form.get("model", "nvidia/parakeet-tdt-0.6b-v3").lower()
     response_format = request.form.get("response_format", "json")
 
     print(f"Request Model: {model_name} | Format: {response_format}")
@@ -528,7 +477,7 @@ def transcribe_audio():
     original_model_name = model_name
     if model_name not in MODEL_CONFIGS:
         print(f"⚠️ Unknown model '{model_name}' requested, using default")
-        model_name = "parakeet-tdt-0.6b-v3"
+        model_name = "nvidia/parakeet-tdt-0.6b-v3"
     
     # Get the appropriate model (with lazy loading)
     model_to_use = get_model(model_name)
@@ -690,42 +639,34 @@ def transcribe_audio():
             })
             print(f"[{unique_id}] Transcribing chunk {i + 1}/{num_chunks}...")
 
-            result = model_to_use.recognize(chunk_path)
+            # We keep the first hypothesis
+            result = model_to_use.transcribe([chunk_path], timestamps=True)[0]
 
             if result and result.text:
-                start_time = result.timestamps[0] if result.timestamps else 0
-                end_time = (
-                    result.timestamps[-1]
-                    if len(result.timestamps) > 1
-                    else start_time + 0.1
-                )
+                cleaned_segment = ''
 
-                cleaned_text = clean_text(result.text)
+                for j, segment in enumerate(result.timestamp['segment']):
+                    cleaned_text = clean_text(segment['segment'])
+                    cleaned_segment += cleaned_text
 
-                segment = {
-                    "start": start_time + cumulative_time_offset,
-                    "end": end_time + cumulative_time_offset,
-                    "segment": cleaned_text,
-                }
-                all_segments.append(segment)
+                    segment = {
+                        "start": segment['start'] + cumulative_time_offset,
+                        "end": segment['end'] + cumulative_time_offset,
+                        "segment": cleaned_text,
+                    }
+                    all_segments.append(segment)
                 
                 # Update partial text for real-time streaming
-                progress_tracker[unique_id]["partial_text"] += cleaned_text + " "
+                progress_tracker[unique_id]["partial_text"] += cleaned_segment + " "
 
-                for j, (token, timestamp) in enumerate(
-                    zip(result.tokens, result.timestamps)
-                ):
-                    if j < len(result.timestamps) - 1:
-                        word_end = result.timestamps[j + 1]
-                    else:
-                        word_end = end_time
-
+                for j, word in enumerate(result.timestamp['word']):
                     # Clean tokens too
-                    clean_token = token.replace("\u2581", " ").strip()
+                    clean_word = word['word'].replace("\u2581", " ").strip()
+                    cleaned_word = clean_text(clean_word)
                     word = {
-                        "start": timestamp + cumulative_time_offset,
-                        "end": word_end + cumulative_time_offset,
-                        "word": clean_token,
+                        "start": word['start'] + cumulative_time_offset,
+                        "end": word['end'] + cumulative_time_offset,
+                        "word": cleaned_word,
                     }
                     all_words.append(word)
 

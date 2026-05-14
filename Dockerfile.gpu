@@ -40,6 +40,8 @@ RUN pip install --no-cache-dir --upgrade pip && \
     onnxruntime-gpu>=1.18.1 \
     "numpy<2"
 
+RUN pip install -U nemo_toolkit['asr']
+
 # Copy application code
 COPY app.py .
 COPY templates/ templates/
